@@ -18,7 +18,7 @@ HELP = """vemo-skills <command>
   score [path]                      score this repo, or another skill home
   selfcheck                         score + fail if below release threshold
   eval                              run executable conformance suite
-  bind [--dest .claude/skills]       regenerate Claude Code skill copies
+  bind [--skill NAME] [--dest DIR]  preview with --dry-run; omit --skill for all
 
   authoring (eval-driven, modeled on Anthropic's official skill-creator):
   validate <skill_dir> [--marker]   lint frontmatter/naming/UI metadata; marker is opt-in + gitignored

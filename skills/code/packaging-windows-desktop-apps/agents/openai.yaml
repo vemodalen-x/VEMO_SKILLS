@@ -1,0 +1,4 @@
+interface:
+  display_name: "Package Windows desktop apps"
+  short_description: "Build and smoke-test portable Windows releases"
+  default_prompt: "Use $packaging-windows-desktop-apps to build and smoke-test portable windows releases for this task."

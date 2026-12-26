@@ -1,0 +1,4 @@
+interface:
+  display_name: "Design auditable agent workflows"
+  short_description: "Define agent permissions, recovery and verification"
+  default_prompt: "Use $architecting-auditable-agent-workflows to define agent permissions, recovery and verification for this task."

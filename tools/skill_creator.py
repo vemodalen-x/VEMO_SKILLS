@@ -28,6 +28,7 @@ Reference — Anthropic Agent Skills best practices:
 from __future__ import annotations
 
 import argparse
+from functools import lru_cache
 import hashlib
 import json
 import os
@@ -52,10 +53,14 @@ USE_CUES = ("use when", "use after", "use at", "use for", "use to", "use this sk
 # --------------------------------------------------------------------------- #
 # shared parsing (reuse the repo's single frontmatter parser)
 # --------------------------------------------------------------------------- #
+@lru_cache(maxsize=1)
 def _checker():
-    from importlib.machinery import SourceFileLoader
+    from importlib.util import module_from_spec, spec_from_file_location
 
-    return SourceFileLoader("vemo_skills_check", str(CHECK)).load_module()
+    spec = spec_from_file_location("vemo_skills_check", CHECK)
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def parse_frontmatter(skill_md: Path) -> dict:

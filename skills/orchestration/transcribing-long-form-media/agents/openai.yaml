@@ -1,0 +1,4 @@
+interface:
+  display_name: "Transcribe long-form media"
+  short_description: "Produce timestamped transcripts and source notes"
+  default_prompt: "Use $transcribing-long-form-media to produce timestamped transcripts and source notes for this task."

@@ -6,6 +6,19 @@ This project uses semantic versioning for public releases. Generic skill bodies,
 catalog metadata, executable checks, and documentation are kept in the same
 release so consumers can pin a complete skill home by tag.
 
+## [1.4.0] - Unreleased
+
+### Added
+- Code: `packaging-windows-desktop-apps`. Governance: `auditing-public-releases`.
+- Orchestration: `architecting-auditable-agent-workflows`, `planning-constraint-aware-itineraries`,
+  `transcribing-long-form-media`. Research: `curating-offline-knowledge-bases`, `validating-cpu-first-ai-products`.
+- Repeatable `bind --skill NAME` selects only the indexed packages a consumer needs.
+
+### Changed
+- Binding now checks the full selection before copying. Identical packages are left untouched. Changed
+  destinations require explicit review and relocation, not automatic deletion. Catalog checks validate
+  categories, layout, counts and row completeness in both languages.
+
 ## [1.3.0] - Unreleased
 
 ### Added
