@@ -1,0 +1,4 @@
+interface:
+  display_name: "Audit public releases"
+  short_description: "Check public artifacts, history and release identity"
+  default_prompt: "Use $auditing-public-releases to check public artifacts, history and release identity for this task."

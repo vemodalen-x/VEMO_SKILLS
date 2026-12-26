@@ -1,0 +1,4 @@
+interface:
+  display_name: "Curate offline knowledge bases"
+  short_description: "Organize local sources for traceable retrieval"
+  default_prompt: "Use $curating-offline-knowledge-bases to organize local sources for traceable retrieval for this task."

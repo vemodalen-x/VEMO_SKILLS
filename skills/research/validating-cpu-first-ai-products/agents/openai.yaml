@@ -1,0 +1,4 @@
+interface:
+  display_name: "Validate CPU-first AI products"
+  short_description: "Assess local AI quality, speed and operating costs"
+  default_prompt: "Use $validating-cpu-first-ai-products to assess local ai quality, speed and operating costs for this task."

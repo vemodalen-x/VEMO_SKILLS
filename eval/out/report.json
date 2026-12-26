@@ -1,6 +1,6 @@
 {
-  "passed": 16,
-  "total": 16,
+  "passed": 21,
+  "total": 21,
   "rate": 1.0,
   "score": 10.0,
   "threshold": 9.5,
@@ -13,17 +13,17 @@
     {
       "name": "activation index parity",
       "pass": true,
-      "got": "30 safe activated skills; tree parity clean"
+      "got": "37 safe activated skills; tree parity clean"
     },
     {
       "name": "catalog parity",
       "pass": true,
-      "got": "30 skills; catalog parity clean"
+      "got": "37 skills; catalog parity clean"
     },
     {
       "name": "frontmatter layout",
       "pass": true,
-      "got": "30 standard SKILL.md + OpenAI metadata packages checked"
+      "got": "37 standard SKILL.md + OpenAI metadata packages checked"
     },
     {
       "name": "naming and descriptions",
@@ -43,7 +43,7 @@
     {
       "name": "release hygiene",
       "pass": true,
-      "got": "version=1.3.0 changelog=True gitignore=True task=True"
+      "got": "version=1.4.0 changelog=True gitignore=True task=True"
     },
     {
       "name": "public docs",
@@ -73,7 +73,17 @@
     {
       "name": "CLI catalog command",
       "pass": true,
-      "got": "code=0 count=30"
+      "got": "code=0 count=37"
+    },
+    {
+      "name": "catalog checks row content, category, layout and counts",
+      "pass": true,
+      "got": ""
+    },
+    {
+      "name": "binding requires matching package identity",
+      "pass": true,
+      "got": ""
     },
     {
       "name": "registration rejects ambiguity and blocks invalid binding",
@@ -83,7 +93,22 @@
     {
       "name": "index-driven bind materializes metadata",
       "pass": true,
-      "got": "code=0 skills=30 metadata=30"
+      "got": "code=0 skills=37 metadata=37"
+    },
+    {
+      "name": "selective bind previews, validates and skips identical packages",
+      "pass": true,
+      "got": ""
+    },
+    {
+      "name": "bind preserves edits across conflicts and retries",
+      "pass": true,
+      "got": ""
+    },
+    {
+      "name": "binder refuses its own source tree",
+      "pass": true,
+      "got": ""
     }
   ]
 }

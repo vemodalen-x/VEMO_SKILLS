@@ -3,8 +3,8 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
-import os
 import subprocess
 import sys
 import tempfile
@@ -22,17 +22,11 @@ def run(*args: str):
     return proc.returncode, proc.stdout.strip(), proc.stderr.strip()
 
 
-def score_json():
-    from importlib.machinery import SourceFileLoader
-
-    mod = SourceFileLoader("vemo_skills_check", str(CHECK)).load_module()
-    return mod.score(ROOT)
-
-
 def checker_module():
-    from importlib.machinery import SourceFileLoader
-
-    return SourceFileLoader("vemo_skills_check_eval", str(CHECK)).load_module()
+    spec = importlib.util.spec_from_file_location("vemo_skills_check", CHECK)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 checks = []
@@ -42,7 +36,8 @@ def add(name: str, ok: bool, got: str = ""):
     checks.append({"name": name, "pass": bool(ok), "got": got})
 
 
-report = score_json()
+checker = checker_module()
+report = checker.score(ROOT)
 by_dim = {c["dimension"]: c for c in report["checks"]}
 
 add("score reaches release threshold", report["score"] >= 9.5, str(report["score"]))
@@ -76,18 +71,35 @@ with tempfile.TemporaryDirectory(prefix="vemo_skills_eval_index_") as temporary:
     index_file.write_text(
         '{"schema_version":1,"skills":["../outside/SKILL.md"],"skills":[]}', encoding="utf-8"
     )
-    references, duplicate_issues = checker_module().activation_index(fixture)
+    references, duplicate_issues = checker.activation_index(fixture)
     index_file.write_text('{"schema_version":1,"skills":[]}', encoding="utf-8")
-    drift_references, drift_issues = checker_module().activation_index(fixture)
+    drift_references, drift_issues = checker.activation_index(fixture)
     blocked_destination = fixture / "bound"
-    blocked_bind = checker_module().cmd_bind(fixture, blocked_destination, False)
+    blocked_bind = checker.cmd_bind(fixture, blocked_destination, False)
     index_file.write_text(
         '{"schema_version":1,"skills":["code/reviewing-widgets/SKILL.md"]}', encoding="utf-8"
     )
     duplicate_row = "| code | `code/reviewing-widgets` | does | when | boundary |\n"
+    layout = "- `code/` skills: `reviewing-widgets`.\n"
+    def catalog_accepts(body):
+        for readme in ("README.md", "README_zh.md"):
+            (fixture / readme).write_text(body, encoding="utf-8")
+        return checker.check_catalog(fixture, checker.skills(fixture))["pass"]
+
+    valid = layout + duplicate_row
+    add("catalog checks row content, category, layout and counts",
+        catalog_accepts(valid) and not any(catalog_accepts(bad) for bad in (
+            valid.replace("| code |", "| other |"), valid.replace("boundary", ""),
+            valid.replace("skills: ", "skills: `extra` "), valid + "badge/catalog-2_skills",
+            valid + duplicate_row)))
     for readme in ("README.md", "README_zh.md"):
-        (fixture / readme).write_text(duplicate_row * 2, encoding="utf-8")
-    duplicate_catalog = checker_module().check_catalog(fixture, checker_module().skills(fixture))
+        (fixture / readme).write_text(layout + duplicate_row * 2, encoding="utf-8")
+    duplicate_catalog = checker.check_catalog(fixture, checker.skills(fixture))
+    skill_file.write_text("---\nname: wrong-name\ndescription: 'Use when an owner''s inputs change.'\n---\n",
+                          encoding="utf-8")
+    add("binding requires matching package identity",
+        checker.parse_frontmatter(skill_file)["description"] == "Use when an owner's inputs change."
+        and checker.cmd_bind(fixture, blocked_destination, False) == 2 and not blocked_destination.exists())
     second_skill = fixture / "skills" / "research" / "reviewing-widgets" / "SKILL.md"
     second_skill.parent.mkdir(parents=True)
     second_skill.write_text(
@@ -97,7 +109,7 @@ with tempfile.TemporaryDirectory(prefix="vemo_skills_eval_index_") as temporary:
         '{"schema_version":1,"skills":["code/reviewing-widgets/SKILL.md",'
         '"research/reviewing-widgets/SKILL.md"]}', encoding="utf-8"
     )
-    _, flattened_name_issues = checker_module().activation_index(fixture)
+    _, flattened_name_issues = checker.activation_index(fixture)
     add(
         "registration rejects ambiguity and blocks invalid binding",
         not references and not drift_references
@@ -123,6 +135,28 @@ with tempfile.TemporaryDirectory(prefix="vemo_skills_eval_bind_") as temporary:
         bound.returncode == 0 and bound_count == report["skills"] and metadata_count == report["skills"],
         f"code={bound.returncode} skills={bound_count} metadata={metadata_count}",
     )
+
+    first, second = sorted(p.name for p in destination.iterdir() if p.is_dir())[:2]
+    selected = destination.parent / "selection"
+    def bind(*args):
+        return run("bind", "--dest", str(selected), *args)[0]
+
+    one = ("--skill", first)
+    preview = bind(*one, "--dry-run") == 0 and not selected.exists()
+    unknown = bind("--skill", "not-in-catalog") == 2 and not selected.exists()
+    installed = bind(*one) == 0 and list(selected.iterdir()) == [selected / first]
+    body = selected / first / "SKILL.md"
+    before = body.stat().st_mtime_ns
+    unchanged = bind(*one, *one) == 0 and body.stat().st_mtime_ns == before
+    add("selective bind previews, validates and skips identical packages", preview and unknown and installed and unchanged)
+    original = body.read_bytes()
+    body.write_bytes(b"local changes")
+    both = ("--skill", second, *one)
+    blocked = bind(*both) == 2 and body.read_bytes() == b"local changes" and not (selected / second).exists()
+    body.write_bytes(original)
+    add("bind preserves edits across conflicts and retries", blocked and bind(*both) == 0
+        and (selected / second / "SKILL.md").is_file())
+    add("binder refuses its own source tree", run("bind", *one, "--dest", str(ROOT / "skills"), "--dry-run")[0] == 2)
 
 passed = sum(1 for c in checks if c["pass"])
 payload = {

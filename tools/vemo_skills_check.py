@@ -21,6 +21,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
 from pathlib import Path, PurePosixPath
@@ -105,7 +106,11 @@ def parse_frontmatter(path: Path) -> dict[str, str]:
             continue
         key, value = raw.split(":", 1)
         key = key.strip()
-        value = value.strip().strip("\"'")
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] == "'":
+            value = value[1:-1].replace("''", "'")
+        elif len(value) >= 2 and value[0] == value[-1] == '"':
+            value = value[1:-1]
         if value in (">", "|"):
             block = []
             i += 1
@@ -231,12 +236,20 @@ def skills(root: Path):
 
 
 def catalog_tokens(text: str) -> list[str]:
-    """Extract catalog table identifiers while retaining duplicate rows."""
-    return re.findall(
-        r"^\|\s*[a-z][a-z0-9-]*\s*\|\s*`([a-z][a-z0-9-]*/[a-z0-9][a-z0-9-]*)`\s*\|",
-        text,
-        re.M,
-    )
+    """Only complete, correctly categorized rows count. Keep duplicates for the multiset check."""
+    tokens = []
+    for line in text.splitlines():
+        if not line.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in re.split(r"(?<!\\)\|", line.rstrip().removesuffix("|")[1:])]
+        if len(cells) < 2:
+            continue
+        match = re.fullmatch(r"\x60([a-z][a-z0-9-]*/[a-z0-9][a-z0-9-]*)\x60", cells[1])
+        if match:
+            token = match.group(1)
+            valid = len(cells) == 5 and all(cells[2:]) and cells[0] == token.partition("/")[0]
+            tokens.append(token if valid else "invalid:" + token)
+    return tokens
 
 
 def skill_tokens(rows) -> set[str]:
@@ -266,20 +279,26 @@ def check_catalog(root: Path, rows):
     expected = Counter(f"{r['category']}/{r['name']}" for r in rows if r["category"] and r["name"])
     missing = []
     extra = []
-    bad_files = []
     for doc in ("README.md", "README_zh.md"):
-        got = Counter(catalog_tokens(read(root / doc)))
+        text = read(root / doc)
+        got = Counter(catalog_tokens(text))
+        layout = Counter(f"{category}/{name}" for category, line in
+                         re.findall(r"^- \x60([a-z][a-z0-9-]*)/\x60(.*)$", text, re.M)
+                         for name in re.findall(r"\x60([a-z0-9][a-z0-9-]*)\x60", line))
+        if layout != expected:
+            extra.append(f"{doc}: layout differs from index")
+        if any(int(count) != sum(expected.values()) for count in re.findall(r"badge/catalog-(\d+)_skills", text)):
+            extra.append(f"{doc}: stale skill count")
         only_in_tree = sorted((expected - got).elements())
         only_in_readme = sorted((got - expected).elements())
         if only_in_tree or only_in_readme:
-            bad_files.append(doc)
             missing.extend(f"{doc}:{x}" for x in only_in_tree)
             extra.extend(f"{doc}:{x}" for x in only_in_readme)
     ok = not missing and not extra and bool(expected)
     evidence = f"{sum(expected.values())} skills; catalog parity clean" if ok else (
         f"missing={missing[:8]} extra={extra[:8]}"
     )
-    return points("catalog_sync", ok, evidence, partial=0.6 if expected else 0.0)
+    return points("catalog_sync", ok, evidence)
 
 
 def check_frontmatter(rows):
@@ -360,20 +379,22 @@ def check_references(root: Path, rows):
 
 
 def check_regen(root: Path):
-    has_docs = "Copy each" in read(root / "README.md") and ".claude/skills" in read(root / "README.md")
+    has_docs = all(all(token in text for token in ("bind --skill", ".claude/skills", ".agents/skills"))
+                   for text in (read(root / "README.md"), read(root / "README_zh.md")))
     has_cli = (root / "bin" / "vemo-skills").exists()
     has_tool = (root / "tools" / "vemo_skills_check.py").exists()
     sample = None
     rows = skills(root)
     if rows:
         sample_dir = rows[0]["path"].parent
-        tmp = Path(tempfile.mkdtemp(prefix="vemo_skills_bind_"))
-        try:
-            dest = tmp / rows[0]["name"]
-            shutil.copytree(sample_dir, dest)
-            sample = all((dest / p.name).exists() for p in sample_dir.iterdir())
-        finally:
-            shutil.rmtree(tmp, ignore_errors=True)
+        with tempfile.TemporaryDirectory(prefix="vemo_skills_bind_") as tmp:
+            dest = Path(tmp) / rows[0]["name_dir"]
+            try:
+                files = list(_package_files(sample_dir))
+                shutil.copytree(sample_dir, dest)
+                sample = all((dest / p.relative_to(sample_dir)).read_bytes() == p.read_bytes() for p in files)
+            except (ValueError, OSError):
+                sample = False
     ok = has_docs and has_cli and has_tool and bool(sample)
     partial = 0.5 if has_docs else 0.0
     if has_cli:
@@ -495,24 +516,71 @@ def print_human(report):
         print(f"  [{status}] {c['dimension']}: {c['points']}/{c['max']} - {c['evidence']}")
 
 
-def cmd_bind(root: Path, dest: Path, dry_run: bool):
-    _, index_issues = activation_index(root)
+def _plain(path: Path):
+    mode = path.lstat()
+    if (stat.S_ISLNK(mode.st_mode) or getattr(mode, "st_file_attributes", 0) & 0x400
+            or not (stat.S_ISREG(mode.st_mode) or stat.S_ISDIR(mode.st_mode))):
+        raise ValueError(f"linked or special file: {path}")
+
+
+def _package_files(folder: Path):
+    """Reject links before descending, including Windows junctions."""
+    _plain(folder)
+    for entry in folder.iterdir():
+        _plain(entry)
+        if entry.is_dir():
+            yield from _package_files(entry)
+        else:
+            yield entry
+
+
+def cmd_bind(root: Path, dest: Path, dry_run: bool, names=()):
+    references, index_issues = activation_index(root)
     if index_issues:
         for issue in index_issues:
             print(f"activation index error: {issue}", file=sys.stderr)
         return 2
-    rows = skills(root)
-    if not rows:
+    packages = {PurePosixPath(ref).parts[1]: (root / "skills" / ref).parent for ref in references}
+    unknown = set(names) - packages.keys()
+    if unknown:
+        print("unknown skill: " + ", ".join(sorted(unknown)), file=sys.stderr)
+        return 2
+    if not packages:
         print("no skills found", file=sys.stderr)
         return 2
-    for r in rows:
-        target = dest / r["name"]
-        print(f"{r['rel']} -> {target}")
-        if dry_run:
-            continue
-        if target.exists():
-            shutil.rmtree(target)
-        shutil.copytree(r["path"].parent, target)
+    pending = []
+    try:
+        if dest.resolve().is_relative_to((root / "skills").resolve()):
+            raise ValueError("cannot bind into the source tree")
+        for ancestor in (dest, *dest.parents):
+            if ancestor.exists() or ancestor.is_symlink():
+                _plain(ancestor)
+        # Plan the entire selection before changing the consumer. Only the index determines paths.
+        for name in dict.fromkeys(names or packages):
+            source, target = packages[name], dest / name
+            _plain(source.parent.parent)
+            _plain(source.parent)
+            files = {p.relative_to(source) for p in _package_files(source)}
+            if parse_frontmatter(source / "SKILL.md").get("name") != name:
+                raise ValueError(f"skill name differs from index: {name}")
+            if target.exists() or target.is_symlink():
+                current = {p.relative_to(target) for p in _package_files(target)}
+                if current != files or any((source / p).read_bytes() != (target / p).read_bytes() for p in files):
+                    raise ValueError(f"existing package differs; review before replacing: {target}")
+                print(f"unchanged: {target}")
+                continue
+            print(f"{source.relative_to(root)} -> {target}")
+            pending.append((source, target))
+        if not dry_run and pending:
+            dest.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(prefix=".vemo-bind-", dir=dest) as td:
+                for source, target in pending:
+                    shutil.copytree(source, Path(td) / target.name)
+                for _, target in pending:
+                    (Path(td) / target.name).rename(target)
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"bind failed: {exc}", file=sys.stderr)
+        return 2
     return 0
 
 
@@ -526,6 +594,7 @@ def main(argv=None):
     bind = sub.add_parser("bind")
     bind.add_argument("--dest", default=".claude/skills")
     bind.add_argument("--dry-run", action="store_true")
+    bind.add_argument("--skill", action="append", default=[], help="exact indexed name; repeat to select a subset")
     args = parser.parse_args(argv)
     root = Path(args.root)
 
@@ -546,7 +615,7 @@ def main(argv=None):
             print(token)
         return 0
     if args.cmd == "bind":
-        return cmd_bind(root, root / args.dest, args.dry_run)
+        return cmd_bind(root, root / args.dest, args.dry_run, args.skill)
     return 2
 
 

@@ -31,21 +31,29 @@ Each line is a stable `<category>/<skill>` token activated by `skills/index.json
 
 ## 3. Bind Skills into a Consumer Project
 
-From the hub root:
+Start with one reviewed skill. The same source package works with both hosts.
+From the hub root, preview the intended destination, then run the selected command without `--dry-run`:
 
 ```bash
-python3 bin/vemo-skills bind --dest ../consumer-project/.claude/skills
+python3 bin/vemo-skills bind --skill auditing-public-releases --dest ../consumer-project/.agents/skills --dry-run
+python3 bin/vemo-skills bind --skill auditing-public-releases --dest ../consumer-project/.claude/skills --dry-run
 ```
 
-The bind command copies each index-activated skill folder, including `agents/openai.yaml` and any `references/`,
-and flattens the category level:
+Use the first destination for [Codex](https://learn.chatgpt.com/docs/build-skills), the second for
+[Claude Code](https://code.claude.com/docs/en/skills). Repeat `--skill` for multiple exact names.
+Omit it only for a full catalog. Binding copies each selected folder with metadata and references:
 
 ```text
 skills/<category>/<name>/ -> .claude/skills/<name>/
 ```
 
-Treat `.claude/skills/` as generated output. Edit the source skill in this hub,
-then bind again.
+Identical files are skipped. A differing package stops the bind before copying. Review and move the previous
+package aside before retrying. Keep generated copies out of version control. If a run is interrupted,
+re-run the same command and verify the selected packages.
+
+Share only durable project constraints in `AGENTS.md`. [Claude Code's discovery rules](https://code.claude.com/docs/en/memory)
+vary by version and surrounding instructions. Where needed, use a single `@AGENTS.md` import in
+`CLAUDE.md` instead of duplicating policy. Do not install hooks, memory services or agents as a side effect of binding.
 
 ## 4. Verify the Hub
 

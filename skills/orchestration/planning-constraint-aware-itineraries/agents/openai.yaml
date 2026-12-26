@@ -1,0 +1,4 @@
+interface:
+  display_name: "Plan constrained itineraries"
+  short_description: "Plan around opening hours, transit and fixed bookings"
+  default_prompt: "Use $planning-constraint-aware-itineraries to plan around opening hours, transit and fixed bookings for this task."
